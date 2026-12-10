@@ -1,4 +1,5 @@
 use crate::*;
+use std::fmt;
 
 pub trait Service: Object {
     fn update(&mut self, delta: f64) {}
@@ -17,11 +18,28 @@ impl PartialEq for dyn Service {
     }
 }
 
+#[derive(Object)]
 pub struct ServiceScheduler {
     services: Vec<Box<dyn Service>>,
+    id: Uuid,
+}
+
+impl fmt::Debug for ServiceScheduler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServiceScheduler")
+            .field("id", &self.id)
+            .finish()
+    }
 }
 
 impl ServiceScheduler {
+    pub fn new() -> Self {
+        Self {
+            services: Vec::new(),
+            id: Uuid::new_v4(),
+        }
+    }
+
     pub fn register(&mut self, service: Box<dyn Service>) {
         self.services.push(service);
     }

@@ -3,8 +3,7 @@ use crate::*;
 pub fn run() {
     crate::init();
 
-    let engine = Engine::new();
-    crate::platform::run(engine);
+    crate::platform::run();
 
     crate::shutdown();
 }

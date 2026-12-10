@@ -12,10 +12,6 @@ pub enum Event {
     WindowFocus,
     WindowLostFocus,
     WindowMoved { x: i32, y: i32 },
-    // App
-    AppTick,
-    AppUpdate,
-    AppRender,
     // Key
     KeyPressed { key_code: KeyCode, is_repeat: bool },
     KeyReleased { key_code: KeyCode },
@@ -37,9 +33,6 @@ impl Display for Event {
             Event::WindowFocus => write!(f, "WindowFocusEvent"),
             Event::WindowLostFocus => write!(f, "WindowLostFocusEvent"),
             Event::WindowMoved { x, y } => write!(f, "WindowMovedEvent: x:{} y:{}", x, y),
-            Event::AppTick => write!(f, "AppTickEvent"),
-            Event::AppUpdate => write!(f, "AppUpdateEvent"),
-            Event::AppRender => write!(f, "AppRenderEvent"),
             Event::KeyPressed {
                 key_code,
                 is_repeat,

@@ -1,9 +1,7 @@
-use crate::*;
-
 #[cfg(feature = "winit")]
 pub mod native;
 
-pub fn run(engine: Engine) {
+pub fn run() {
     #[cfg(feature = "winit")]
-    native::run(engine);
+    native::run();
 }

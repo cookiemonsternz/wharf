@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::*;
 use winit::{
     self,
@@ -10,16 +12,19 @@ use winit::{
 #[derive(Debug)]
 struct WinitApplication {
     engine: Engine,
-    window: Option<Window>,
+    window: Option<Arc<Window>>,
 }
 
 impl ApplicationHandler for WinitApplication {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
-        self.window = Some(
+        self.window = Some(Arc::new(
             event_loop
                 .create_window(Window::default_attributes())
                 .expect("Could not create window"),
-        )
+        ));
+
+        self.engine
+            .set_window(Some(self.window.as_ref().unwrap().clone()), event_loop);
     }
 
     fn window_event(
@@ -31,21 +36,24 @@ impl ApplicationHandler for WinitApplication {
         match event {
             WindowEvent::RedrawRequested => {
                 self.window.as_ref().unwrap().request_redraw();
+                self.engine.tick();
             }
             _ => {}
         }
 
         if let Some(wharf_event) = to_wharf_event(event) {
-            self.engine.on_event(wharf_event);
+            self.engine.event(wharf_event);
         }
     }
 }
 
-pub fn run(engine: Engine) {
+pub fn run() {
     info!("Running using native backend (winit)");
 
     let event_loop = EventLoop::new().expect("Could not create event loop");
     event_loop.set_control_flow(ControlFlow::Poll);
+
+    let engine = Engine::new();
 
     let mut winit_application = WinitApplication {
         engine,
@@ -74,7 +82,6 @@ fn to_wharf_event(win_event: WindowEvent) -> Option<Event> {
             x: physical_position.x,
             y: physical_position.y,
         }),
-        // App
         // Key
         WindowEvent::KeyboardInput {
             device_id: _,
