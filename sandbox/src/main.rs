@@ -1,3 +1,0 @@
-use wharf::*;
-
-entrypoint!();
