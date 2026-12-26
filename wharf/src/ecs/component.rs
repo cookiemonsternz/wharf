@@ -1,4 +1,4 @@
-use std::any::Any;
+use std::{any::Any, fmt::Debug};
 
 use super::entity::Entity;
 
@@ -18,7 +18,7 @@ where
 }
 
 // For Component Storage structs, macro defines the impls per type
-pub trait ComponentStorage<T: Component>: Any {
+pub trait ComponentStorage<T: Component>: Any + Debug {
     /// Insert this component into storage attached to the given entity
     fn insert(&mut self, entity: Entity, component: T) -> Result<(), StorageError>;
     /// Remove this component from storage attached to the given entity

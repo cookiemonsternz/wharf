@@ -42,7 +42,8 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as DeriveInput);
 
     let struct_ident = input.ident;
-    let struct_generated_mod_ident = format_ident!("{}Generated", struct_ident);
+    let struct_generated_mod_ident =
+        format_ident!("{}_generated", &&struct_ident.to_string().to_lowercase());
     let storage_struct_ident = format_ident!("{}Storage", struct_ident);
     let view_struct_ident = format_ident!("{}View", struct_ident);
     let view_struct_mut_ident = format_ident!("{}ViewMut", struct_ident);
@@ -90,20 +91,23 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                 use crate::ecs::entity::Entity;
                 use crate::ecs::component::StorageError;
                 use std::result::Result;
+                use super::#struct_ident;
 
-                #[derive(Default)]
+                #[derive(Default, Debug)]
                 pub struct #storage_struct_ident {
                     entities: Vec<Entity>,
                     sparse: Vec<usize>,
                     #(#field_idents: Vec<#field_types>),*
                 }
 
+                #[derive(Debug)]
                 pub struct #view_struct_ident<'a> {
-                    #(#field_idents: &'a #field_types),*
+                    #(pub #field_idents: &'a #field_types),*
                 }
 
+                #[derive(Debug)]
                 pub struct #view_struct_mut_ident<'a> {
-                    #(#field_idents: &'a mut #field_types),*
+                    #(pub #field_idents: &'a mut #field_types),*
                 }
 
                 impl #storage_struct_ident {
@@ -111,7 +115,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                     fn get_index(&self, entity: Entity) -> Result<usize, StorageError> {
                         let index = *self
                             .sparse
-                            .get(entity.id)
+                            .get(entity.id.get_index())
                             .ok_or(StorageError::ComponentNotFound)?;
 
                         if index == 0 {
@@ -121,13 +125,13 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                         // Actual index
                         let index = index - 1;
 
-                        let stored_generation = self
+                        let stored_id = self
                             .entities
                             .get(index)
                             .ok_or(StorageError::StorageCorrupted)?
-                            .generation;
+                            .id;
 
-                        if stored_generation != entity.generation {
+                        if stored_id != entity.id {
                             return Err(StorageError::StaleEntity);
                         }
 
@@ -140,27 +144,27 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                 }
 
                 impl crate::ecs::component::ComponentStorage<#struct_ident> for #storage_struct_ident {
-                    fn insert(&mut self, entity: Entity, component: #struct_ident) -> Result<(), &str> {
-                        if self.contains(entity.id) {
-                            return Err("Entity already has component");
+                    fn insert(&mut self, entity: Entity, component: #struct_ident) -> Result<(), StorageError> {
+                        if self.contains(entity)? {
+                            return Err(StorageError::ComponentAlreadyExists);
                         }
 
                         #(self.#field_idents.push(component.#field_idents);)*
 
                         let index = self.#first_field_ident.len() - 1;
 
-                        // +1 when storing
-                        self.sparse[entity] = index + 1;
-                        self.entities[index] = entity;
+                        if entity.id.get_index() >= self.sparse.len() {
+                            self.sparse.resize(entity.id.get_index() + 1, 0);
+                        }
+
+                        self.sparse[entity.id.get_index()] = index + 1;
+                        self.entities.push(entity);
 
                         Ok(())
                     }
 
-                    fn remove(&mut self, entity: Entity) -> Result<#struct_ident, &str> {
-                        let index = match self.get_index(entity) {
-                            Some(index) => index,
-                            None => return Err("Entity does not have component"),
-                        };
+                    fn remove(&mut self, entity: Entity) -> Result<#struct_ident, StorageError> {
+                        let index = self.get_index(entity)?;
 
                         let last_item_index = self.#first_field_ident.len() - 1;
 
@@ -170,47 +174,42 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                         if index != last_item_index {
                             let last_item_entity = match self.get_entity(last_item_index) {
                                 Some(entity) => entity,
-                                None => return Err("Error getting Entity to swap-remove"),
+                                None => return Err(StorageError::ComponentNotFound),
                             };
 
                             // Update last item to current index and vice versa
-                            self.sparse[last_item_entity] = index + 1;
+                            self.sparse[last_item_entity.id.get_index()] = index + 1;
                             self.entities[index] = last_item_entity;
                         }
 
                         // Make old entity invalid
-                        self.sparse[entity] = 0;
+                        self.sparse[entity.id.get_index()] = 0;
 
                         Ok(#struct_ident {
                             #(#field_idents),*
                         })
                     }
 
-                    fn contains(&self, entity: Entity) -> bool {
+                    fn contains(&self, entity: Entity) -> Result<bool, StorageError> {
                         match self.get_index(entity) {
-                            Some(_) => true,
-                            None => false,
+                            Ok(_) => Ok(true),
+                            Err(StorageError::ComponentNotFound) => Ok(false),
+                            Err(e) => Err(e),
                         }
                     }
 
-                    fn get(&self, entity: Entity) -> Option<#view_struct_ident<'_>> {
-                        let index = match self.get_index(entity) {
-                            Some(index) => index,
-                            None => return None,
-                        };
+                    fn get(&self, entity: Entity) -> Result<#view_struct_ident<'_>, StorageError> {
+                        let index = self.get_index(entity)?;
 
-                        Some(#view_struct_ident {
+                        Ok(#view_struct_ident {
                             #(#field_idents: &self.#field_idents[index]),*
                         })
                     }
 
-                    fn get_mut(&mut self, entity: Entity) -> Option<#view_struct_mut_ident<'_>> {
-                        let index = match self.get_index(entity) {
-                            Some(index) => index,
-                            None => return None,
-                        };
+                    fn get_mut(&mut self, entity: Entity) -> Result<#view_struct_mut_ident<'_>, StorageError> {
+                        let index = self.get_index(entity)?;
 
-                        Some(#view_struct_mut_ident {
+                        Ok(#view_struct_mut_ident {
                             #(#field_idents: &mut self.#field_idents[index]),*
                         })
                     }
