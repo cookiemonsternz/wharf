@@ -29,7 +29,13 @@ fn main() {
             }
         };
 
-    transform_view_mut.position.x = 1.0;
+    transform_view_mut.set_position(DVec3 {
+        x: 1.0,
+        y: 1.0,
+        z: 1.0,
+    });
+    // transform_view_mut.position.x = 1.0;
+    // transform_view_mut;
 
     println!("ViewMut: {:?}", transform_view_mut);
 

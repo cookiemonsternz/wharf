@@ -84,6 +84,19 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     // Array of field types
     let field_types: Vec<_> = fields.iter().map(|x| x.ty.clone()).collect();
 
+    let getter_idents: Vec<_> = field_idents
+        .iter()
+        .map(|x| format_ident!("get_{}", x))
+        .collect();
+    let getter_mut_idents: Vec<_> = field_idents
+        .iter()
+        .map(|x| format_ident!("get_{}_mut", x))
+        .collect();
+    let setter_idents: Vec<_> = field_idents
+        .iter()
+        .map(|x| format_ident!("set_{}", x))
+        .collect();
+
     let out = match storage_type {
         StorageType::SOA => quote! {
             pub use #struct_generated_mod_ident::*;
@@ -108,6 +121,26 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                 #[derive(Debug)]
                 pub struct #view_struct_mut_ident<'a> {
                     #(pub #field_idents: &'a mut #field_types),*
+                }
+
+                impl<'a> #view_struct_ident<'a> {
+                    #(pub fn #getter_idents(&self) -> &'a #field_types {
+                        self.#field_idents
+                    })*
+                }
+
+                impl<'a> #view_struct_mut_ident<'a> {
+                    #(pub fn #getter_idents(&self) -> &#field_types {
+                        self.#field_idents
+                    })*
+
+                    #(pub fn #getter_mut_idents(&mut self) -> &mut #field_types {
+                        self.#field_idents
+                    })*
+
+                    #(pub fn #setter_idents(&mut self, new: #field_types) {
+                        *self.#field_idents = new;
+                    })*
                 }
 
                 impl #storage_struct_ident {
