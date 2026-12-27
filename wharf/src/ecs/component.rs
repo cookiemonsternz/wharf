@@ -6,7 +6,7 @@ pub trait Component: 'static
 where
     Self: Sized,
 {
-    type Storage: ComponentStorage<Self> + Default;
+    type Storage: ComponentStorage<Self> + ErasedStorage + Default;
 
     type View<'a>
     where
@@ -35,9 +35,16 @@ pub trait ComponentStorage<T: Component>: Any + Debug {
 pub trait ErasedStorage: Any {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
+
+    fn remove_entity(&mut self, entity: Entity) -> Result<(), StorageError>;
 }
 
-impl<T: Any> ErasedStorage for T {
+pub trait ErasedComponentView: Any {
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+impl<T: Any> ErasedComponentView for T {
     fn as_any(&self) -> &dyn Any {
         self
     }

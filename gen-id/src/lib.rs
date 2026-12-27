@@ -6,7 +6,7 @@ use std::{
 
 use num::{self, Num, one, zero};
 
-#[derive(Hash, Debug, PartialEq, Copy, Clone)]
+#[derive(Hash, Debug, PartialEq, Eq, Copy, Clone)]
 pub struct GenIndex<I: Num + AddAssign + Copy, G: Num + AddAssign + Copy> {
     index: I,
     generation: G,

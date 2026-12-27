@@ -1,6 +1,7 @@
 use std::{
     any::{Any, TypeId, type_name, type_name_of_val},
     collections::HashMap,
+    ops::Index,
 };
 
 use crate::ecs::{
@@ -12,32 +13,28 @@ use gen_id::{GenIndexError, GenIndexSet};
 
 // Errors
 #[derive(Debug, Clone)]
-pub enum ComponentError {
-    AlreadyExists,
-    NotFound,
-    StaleReference,
+pub enum WorldError {
+    ComponentAlreadyExists,
+    ComponentNotFound,
+    ComponentStaleReference,
+    EntityAlreadyDeleted,
 }
 
-impl From<StorageError> for ComponentError {
+impl From<StorageError> for WorldError {
     fn from(value: StorageError) -> Self {
         match value {
-            StorageError::ComponentNotFound => ComponentError::NotFound,
-            StorageError::StaleEntity => ComponentError::StaleReference,
+            StorageError::ComponentNotFound => WorldError::ComponentNotFound,
+            StorageError::StaleEntity => WorldError::ComponentStaleReference,
             StorageError::StorageCorrupted => panic!("Storage corrupted"),
-            StorageError::ComponentAlreadyExists => ComponentError::AlreadyExists,
+            StorageError::ComponentAlreadyExists => WorldError::ComponentAlreadyExists,
         }
     }
 }
 
-#[derive(Debug, Clone)]
-pub enum EntityError {
-    AlreadyDeleted,
-}
-
-impl From<GenIndexError> for EntityError {
+impl From<GenIndexError> for WorldError {
     fn from(value: GenIndexError) -> Self {
         match value {
-            GenIndexError::AlreadyDeleted => EntityError::AlreadyDeleted,
+            GenIndexError::AlreadyDeleted => WorldError::EntityAlreadyDeleted,
         }
     }
 }
@@ -45,6 +42,7 @@ impl From<GenIndexError> for EntityError {
 #[derive(Default)]
 pub struct World {
     storages: HashMap<TypeId, Box<dyn ErasedStorage>>,
+    entity_components: HashMap<Entity, Vec<TypeId>>,
     idx_set: GenIndexSet<usize, usize>,
 }
 
@@ -92,10 +90,28 @@ impl World {
 impl World {
     pub fn create_entity(&mut self) -> Entity {
         let idx = self.idx_set.next();
-        Entity { id: idx }
+        let entity = Entity { id: idx };
+
+        self.entity_components.insert(entity, Vec::new());
+
+        entity
     }
 
-    pub fn free_entity(&mut self, entity: Entity) -> Result<(), EntityError> {
+    pub fn free_entity(&mut self, entity: Entity) -> Result<(), WorldError> {
+        let components = match self.entity_components.get(&entity) {
+            Some(components) => components,
+            None => panic!("Bad world state! Entity incorrectly created!"),
+        };
+
+        for component_type in components {
+            let storage = self
+                .storages
+                .get_mut(component_type)
+                .expect("Storage not created yet! How!!!");
+
+            storage.remove_entity(entity)?;
+        }
+
         self.idx_set
             .delete_index(entity.id)
             .map_err(|err| err.into())
@@ -104,7 +120,7 @@ impl World {
     pub fn get_component<T: Component>(
         &mut self,
         entity: Entity,
-    ) -> Result<T::View<'_>, ComponentError> {
+    ) -> Result<T::View<'_>, WorldError> {
         let storage = self.get_or_create_storage::<T>();
         storage.get(entity).map_err(|err| err.into())
     }
@@ -112,7 +128,7 @@ impl World {
     pub fn get_component_mut<T: Component>(
         &mut self,
         entity: Entity,
-    ) -> Result<T::ViewMut<'_>, ComponentError> {
+    ) -> Result<T::ViewMut<'_>, WorldError> {
         let storage = self.get_or_create_storage_mut::<T>();
         storage.get_mut(entity).map_err(|err| err.into())
     }
@@ -121,17 +137,43 @@ impl World {
         &mut self,
         entity: Entity,
         component: T,
-    ) -> Result<(), ComponentError> {
+    ) -> Result<(), WorldError> {
+        let entity_components = match self.entity_components.get_mut(&entity) {
+            Some(x) => x,
+            None => panic!("Bad world state! Entity incorrectly created!"),
+        };
+
+        match entity_components
+            .iter()
+            .position(|x| x == &TypeId::of::<T>())
+        {
+            Some(_) => return Err(WorldError::ComponentAlreadyExists),
+            None => entity_components.push(TypeId::of::<T>()),
+        };
+
         let storage = self.get_or_create_storage_mut::<T>();
         storage.insert(entity, component).map_err(|err| err.into())
     }
 
-    pub fn remove_component<T: Component>(&mut self, entity: Entity) -> Result<T, ComponentError> {
+    pub fn remove_component<T: Component>(&mut self, entity: Entity) -> Result<T, WorldError> {
+        let entity_components = match self.entity_components.get_mut(&entity) {
+            Some(x) => x,
+            None => panic!("Bad world state! Entity incorrectly created!"),
+        };
+
+        match entity_components
+            .iter()
+            .position(|x| x == &TypeId::of::<T>())
+        {
+            Some(index) => entity_components.swap_remove(index),
+            None => return Err(WorldError::ComponentNotFound),
+        };
+
         let storage = self.get_or_create_storage_mut::<T>();
         storage.remove(entity).map_err(|err| err.into())
     }
 
-    pub fn has_component<T: Component>(&mut self, entity: Entity) -> Result<bool, ComponentError> {
+    pub fn has_component<T: Component>(&mut self, entity: Entity) -> Result<bool, WorldError> {
         let storage = self.get_or_create_storage_mut::<T>();
         storage.contains(entity).map_err(|err| err.into())
     }

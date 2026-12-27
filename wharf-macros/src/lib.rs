@@ -103,6 +103,9 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
             mod #struct_generated_mod_ident {
                 use crate::ecs::entity::Entity;
                 use crate::ecs::component::StorageError;
+                use crate::ecs::component::ErasedStorage;
+                use crate::ecs::component::ComponentStorage;
+                use std::any::Any;
                 use std::result::Result;
                 use super::#struct_ident;
 
@@ -111,6 +114,21 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                     entities: Vec<Entity>,
                     sparse: Vec<usize>,
                     #(#field_idents: Vec<#field_types>),*
+                }
+
+                impl ErasedStorage for #storage_struct_ident {
+                    fn as_any(&self) -> &dyn Any {
+                        self
+                    }
+
+                    fn as_any_mut(&mut self) -> &mut dyn Any {
+                        self
+                    }
+
+                    // Todo: Pass Result<T, StorageError> instead
+                    fn remove_entity(&mut self, entity: Entity) -> Result<(), StorageError> {
+                        self.remove(entity).map(|_| ())
+                    }
                 }
 
                 #[derive(Debug)]
@@ -176,7 +194,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                     }
                 }
 
-                impl crate::ecs::component::ComponentStorage<#struct_ident> for #storage_struct_ident {
+                impl ComponentStorage<#struct_ident> for #storage_struct_ident {
                     fn insert(&mut self, entity: Entity, component: #struct_ident) -> Result<(), StorageError> {
                         if self.contains(entity)? {
                             return Err(StorageError::ComponentAlreadyExists);
@@ -213,6 +231,8 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
                             // Update last item to current index and vice versa
                             self.sparse[last_item_entity.id.get_index()] = index + 1;
                             self.entities[index] = last_item_entity;
+                        } else {
+                            self.entities.remove(index);
                         }
 
                         // Make old entity invalid
